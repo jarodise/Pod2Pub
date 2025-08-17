@@ -1536,43 +1536,243 @@ class DatabaseManagementDialog(ctk.CTkToplevel):
     
     def __init__(self, parent):
         super().__init__(parent)
-        self.title("Database Management")
-        self.geometry("650x600")
-        self.resizable(False, False)
+        self.title("Podcast Management")
+        self.geometry("600x500")
+        self.resizable(True, True)
         
         # Center the window
         self.transient(parent)
         self.grab_set()
         
-        # Create scrollable main frame
-        self.main_frame = ctk.CTkScrollableFrame(self)
+        # Create main frame
+        self.main_frame = ctk.CTkFrame(self)
         self.main_frame.pack(fill="both", expand=True, padx=20, pady=20)
         
         # Title
         title_label = ctk.CTkLabel(
             self.main_frame,
-            text="Database Management",
+            text="📻 Podcast Management",
             font=ctk.CTkFont(size=20, weight="bold")
         )
-        title_label.pack(pady=(0, 20))
+        title_label.pack(pady=(20, 10))
         
-        # Statistics frame
-        self._create_statistics_section()
+        # Description
+        desc_label = ctk.CTkLabel(
+            self.main_frame,
+            text="Select podcasts to delete along with all their episodes and transcriptions",
+            font=ctk.CTkFont(size=12),
+            text_color="gray"
+        )
+        desc_label.pack(pady=(0, 20))
         
-        # Smart cleanup section
-        self._create_smart_cleanup_section()
+        # Load and display podcasts
+        self._load_podcasts()
         
-        # Selective deletion section
-        self._create_selective_deletion_section()
+        # Button frame
+        button_frame = ctk.CTkFrame(self.main_frame)
+        button_frame.pack(fill="x", pady=(20, 0))
         
-        # Maintenance section
-        self._create_maintenance_section()
+        # Button row with selection and delete buttons
+        button_row = ctk.CTkFrame(button_frame, fg_color="transparent")
+        button_row.pack(fill="x", pady=(10, 20))
         
-        # Danger zone
-        self._create_danger_zone()
+        select_all_btn = ctk.CTkButton(
+            button_row,
+            text="Select All",
+            command=self._select_all_podcasts,
+            width=100,
+            height=40
+        )
+        select_all_btn.pack(side="left", padx=(15, 10))
         
-        # Load initial statistics
-        self._load_statistics()
+        select_none_btn = ctk.CTkButton(
+            button_row,
+            text="Select None",
+            command=self._select_no_podcasts,
+            width=100,
+            height=40
+        )
+        select_none_btn.pack(side="left", padx=(0, 15))
+        
+        # Prominent delete button on the same row
+        delete_btn = ctk.CTkButton(
+            button_row,
+            text="🗑️ Delete Selected",
+            command=self._delete_selected_podcasts_direct,
+            fg_color="#e74c3c",
+            hover_color="#c0392b",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            width=180,
+            height=40
+        )
+        delete_btn.pack(side="left", padx=(15, 0))
+        
+        # Close button on separate row
+        close_frame = ctk.CTkFrame(button_frame, fg_color="transparent")
+        close_frame.pack(fill="x", pady=(10, 15))
+        
+        close_btn = ctk.CTkButton(
+            close_frame,
+            text="Close",
+            command=self.destroy,
+            width=120,
+            height=35,
+            fg_color="#7f8c8d",
+            hover_color="#95a5a6"
+        )
+        close_btn.pack(anchor="center")
+    
+    def _load_podcasts(self):
+        """Load and display podcasts with checkboxes."""
+        try:
+            with db_manager.get_session() as session:
+                from pod2pub.models.database import Podcast
+                
+                podcasts = session.query(Podcast).all()
+                
+                if not podcasts:
+                    no_podcasts_label = ctk.CTkLabel(
+                        self.main_frame,
+                        text="No podcasts found in database",
+                        font=ctk.CTkFont(size=14),
+                        text_color="gray"
+                    )
+                    no_podcasts_label.pack(pady=50)
+                    return
+                
+                # Create scrollable frame for podcasts
+                self.podcast_scroll_frame = ctk.CTkScrollableFrame(
+                    self.main_frame,
+                    height=250
+                )
+                self.podcast_scroll_frame.pack(fill="both", expand=True, pady=(0, 10))
+                
+                self.podcast_checkboxes = []
+                
+                for podcast in podcasts:
+                    # Create frame for each podcast
+                    podcast_frame = ctk.CTkFrame(self.podcast_scroll_frame)
+                    podcast_frame.pack(fill="x", pady=5, padx=10)
+                    
+                    # Checkbox
+                    checkbox = ctk.CTkCheckBox(
+                        podcast_frame,
+                        text="",
+                        width=20
+                    )
+                    checkbox.pack(side="left", padx=(10, 10), pady=10)
+                    
+                    # Podcast info
+                    info_frame = ctk.CTkFrame(podcast_frame)
+                    info_frame.pack(side="left", fill="x", expand=True, padx=(0, 10), pady=5)
+                    
+                    title_label = ctk.CTkLabel(
+                        info_frame,
+                        text=podcast.title,
+                        font=ctk.CTkFont(size=14, weight="bold"),
+                        anchor="w"
+                    )
+                    title_label.pack(fill="x", padx=10, pady=(5, 0))
+                    
+                    # Episode count
+                    episode_count = len(podcast.episodes) if podcast.episodes else 0
+                    count_label = ctk.CTkLabel(
+                        info_frame,
+                        text=f"{episode_count} episodes",
+                        font=ctk.CTkFont(size=11),
+                        text_color="gray",
+                        anchor="w"
+                    )
+                    count_label.pack(fill="x", padx=10, pady=(0, 5))
+                    
+                    # Store checkbox and podcast data
+                    self.podcast_checkboxes.append((checkbox, podcast))
+                    
+        except Exception as e:
+            error_label = ctk.CTkLabel(
+                self.main_frame,
+                text=f"Error loading podcasts: {str(e)}",
+                font=ctk.CTkFont(size=14),
+                text_color="red"
+            )
+            error_label.pack(pady=50)
+    
+    def _select_all_podcasts(self):
+        """Select all podcast checkboxes."""
+        for checkbox, _ in self.podcast_checkboxes:
+            checkbox.select()
+    
+    def _select_no_podcasts(self):
+        """Deselect all podcast checkboxes."""
+        for checkbox, _ in self.podcast_checkboxes:
+            checkbox.deselect()
+    
+    def _delete_selected_podcasts_direct(self):
+        """Delete selected podcasts directly from the dialog."""
+        selected_podcasts = []
+        for checkbox, podcast in self.podcast_checkboxes:
+            if checkbox.get():
+                selected_podcasts.append(podcast)
+        
+        if not selected_podcasts:
+            messagebox.showwarning("No Selection", "Please select at least one podcast to delete.")
+            return
+        
+        # Confirm deletion
+        podcast_names = "\n".join([f"• {p.title}" for p in selected_podcasts])
+        if not messagebox.askyesno(
+            "Confirm Deletion",
+            f"Are you sure you want to delete the following podcasts and all their data?\n\n{podcast_names}\n\nThis action cannot be undone."
+        ):
+            return
+        
+        try:
+            with db_manager.get_session() as session:
+                from pod2pub.models.database import Podcast, Episode, Transcription
+                import os
+                from pathlib import Path
+                
+                deleted_count = 0
+                
+                for podcast in selected_podcasts:
+                    # Get fresh podcast object from session
+                    podcast_obj = session.query(Podcast).filter_by(id=podcast.id).first()
+                    if not podcast_obj:
+                        continue
+                    
+                    # Delete associated files
+                    downloads_dir = Path("downloads")
+                    if downloads_dir.exists():
+                        for episode in podcast_obj.episodes:
+                            # Delete audio files
+                            audio_file = downloads_dir / f"{episode.id}.mp3"
+                            if audio_file.exists():
+                                audio_file.unlink()
+                    
+                    # Delete transcriptions
+                    session.query(Transcription).filter(
+                        Transcription.episode_id.in_([e.id for e in podcast_obj.episodes])
+                    ).delete(synchronize_session=False)
+                    
+                    # Delete episodes
+                    session.query(Episode).filter_by(podcast_id=podcast_obj.id).delete()
+                    
+                    # Delete podcast
+                    session.delete(podcast_obj)
+                    deleted_count += 1
+                
+                session.commit()
+                
+                messagebox.showinfo(
+                    "Deletion Complete",
+                    f"Successfully deleted {deleted_count} podcast(s) and all associated data."
+                )
+                
+                # Close dialog
+                self.destroy()
+                
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to delete podcasts: {str(e)}")
     
     def _quick_cleanup(self):
         """Perform a quick cleanup of common issues."""
@@ -1604,170 +1804,7 @@ class DatabaseManagementDialog(ctk.CTkToplevel):
             
         except Exception as e:
             messagebox.showerror("Cleanup Error", f"Failed to perform quick cleanup: {str(e)}")
-    
-    def _cleanup_by_podcast(self):
-        """Allow user to select and delete specific podcasts."""
-        try:
-            with db_manager.get_session() as session:
-                from pod2pub.models.database import Podcast
-                
-                podcasts = session.query(Podcast).all()
-                
-                if not podcasts:
-                    messagebox.showinfo("No Podcasts", "No podcasts found in the database.")
-                    return
-                
-                # Create podcast selection dialog
-                self._show_podcast_selection_dialog(podcasts)
-                
-        except Exception as e:
-            messagebox.showerror("Error", f"Failed to load podcasts: {str(e)}")
-    
-    def _show_podcast_selection_dialog(self, podcasts):
-        """Show dialog for selecting podcasts to delete."""
-        dialog = ctk.CTkToplevel(self)
-        dialog.title("Select Podcasts to Delete")
-        dialog.geometry("500x400")
-        dialog.transient(self)
-        dialog.grab_set()
-        
-        # Main frame
-        main_frame = ctk.CTkFrame(dialog)
-        main_frame.pack(fill="both", expand=True, padx=20, pady=20)
-        
-        # Title
-        title_label = ctk.CTkLabel(
-            main_frame,
-            text="Select Podcasts to Delete",
-            font=ctk.CTkFont(size=16, weight="bold")
-        )
-        title_label.pack(pady=(0, 15))
-        
-        # Scrollable frame for podcasts
-        podcasts_frame = ctk.CTkScrollableFrame(main_frame)
-        podcasts_frame.pack(fill="both", expand=True, pady=(0, 15))
-        
-        # Podcast checkboxes
-        self.podcast_vars = {}
-        for podcast in podcasts:
-            var = ctk.BooleanVar()
-            checkbox = ctk.CTkCheckBox(
-                podcasts_frame,
-                text=f"{podcast.title} ({len(podcast.episodes)} episodes)",
-                variable=var
-            )
-            checkbox.pack(anchor="w", pady=2, padx=10)
-            self.podcast_vars[podcast.id] = (var, podcast)
-        
-        # Buttons frame
-        buttons_frame = ctk.CTkFrame(main_frame, fg_color="transparent")
-        buttons_frame.pack(fill="x")
-        
-        # Select all button
-        select_all_btn = ctk.CTkButton(
-            buttons_frame,
-            text="Select All",
-            command=lambda: self._toggle_all_podcasts(True)
-        )
-        select_all_btn.pack(side="left", padx=(0, 10))
-        
-        # Select none button
-        select_none_btn = ctk.CTkButton(
-            buttons_frame,
-            text="Select None",
-            command=lambda: self._toggle_all_podcasts(False)
-        )
-        select_none_btn.pack(side="left", padx=(0, 10))
-        
-        # Delete button
-        delete_btn = ctk.CTkButton(
-            buttons_frame,
-            text="Delete Selected",
-            command=lambda: self._delete_selected_podcasts(dialog),
-            fg_color="#d63031"
-        )
-        delete_btn.pack(side="right")
-        
-        # Cancel button
-        cancel_btn = ctk.CTkButton(
-            buttons_frame,
-            text="Cancel",
-            command=dialog.destroy
-        )
-        cancel_btn.pack(side="right", padx=(0, 10))
-    
-    def _toggle_all_podcasts(self, select_all):
-        """Toggle all podcast selections."""
-        for var, _ in self.podcast_vars.values():
-            var.set(select_all)
-    
-    def _delete_selected_podcasts(self, dialog):
-        """Delete selected podcasts and all associated files."""
-        selected_podcasts = []
-        for podcast_id, (var, podcast) in self.podcast_vars.items():
-            if var.get():
-                selected_podcasts.append(podcast)
-        
-        if not selected_podcasts:
-            messagebox.showwarning("No Selection", "Please select at least one podcast to delete.")
-            return
-        
-        podcast_names = [p.title for p in selected_podcasts]
-        if not messagebox.askyesno("Confirm Deletion", 
-                                  f"Are you sure you want to delete {len(selected_podcasts)} podcast(s)?\n\n" +
-                                  "This will remove all episodes, transcriptions, and associated files.\n\n" +
-                                  "\n".join(podcast_names[:5]) + 
-                                  ("\n..." if len(podcast_names) > 5 else "")):
-            return
-        
-        try:
-            total_episodes = 0
-            total_files_cleaned = 0
-            
-            with db_manager.get_session() as session:
-                from pod2pub.models.database import Podcast, Episode
-                
-                for podcast in selected_podcasts:
-                    # Get all episodes for this podcast to clean up files
-                    episodes = session.query(Episode).filter_by(podcast_id=podcast.id).all()
-                    total_episodes += len(episodes)
-                    
-                    # Clean up associated files for each episode
-                    for episode in episodes:
-                        # Clean up audio files
-                        if episode.download_path and Path(episode.download_path).exists():
-                            try:
-                                Path(episode.download_path).unlink()
-                                total_files_cleaned += 1
-                                logger.info(f"Deleted audio file: {episode.download_path}")
-                            except Exception as e:
-                                logger.warning(f"Failed to delete audio file {episode.download_path}: {str(e)}")
-                        
-                        # Clean up any local file paths
-                        if episode.local_file_path and Path(episode.local_file_path).exists():
-                            try:
-                                Path(episode.local_file_path).unlink()
-                                total_files_cleaned += 1
-                                logger.info(f"Deleted local file: {episode.local_file_path}")
-                            except Exception as e:
-                                logger.warning(f"Failed to delete local file {episode.local_file_path}: {str(e)}")
-                    
-                    # Delete the podcast (cascades to episodes and transcriptions)
-                    session.delete(podcast)
-                
-                session.commit()
-            
-            success_msg = f"Successfully deleted {len(selected_podcasts)} podcast(s) and {total_episodes} episode(s)."
-            if total_files_cleaned > 0:
-                success_msg += f"\nCleaned up {total_files_cleaned} associated files."
-            
-            messagebox.showinfo("Deletion Complete", success_msg)
-            dialog.destroy()
-            self._load_statistics()
-            
-        except Exception as e:
-            logger.error(f"Failed to delete podcasts: {str(e)}")
-            messagebox.showerror("Deletion Error", f"Failed to delete podcasts: {str(e)}")
+
     
     def _cleanup_old_episodes_silent(self):
         """Clean old episodes without showing dialog."""
@@ -1864,211 +1901,17 @@ class DatabaseManagementDialog(ctk.CTkToplevel):
         except Exception:
             pass
     
-    def _create_statistics_section(self):
-        """Create the statistics display section."""
-        stats_frame = ctk.CTkFrame(self.main_frame)
-        stats_frame.pack(fill="x", pady=(0, 15))
-        
-        stats_title = ctk.CTkLabel(
-            stats_frame,
-            text="📊 Database Statistics",
-            font=ctk.CTkFont(size=16, weight="bold")
-        )
-        stats_title.pack(pady=(15, 10))
-        
-        self.stats_label = ctk.CTkLabel(
-            stats_frame,
-            text="Loading statistics...",
-            justify="left",
-            font=ctk.CTkFont(size=12)
-        )
-        self.stats_label.pack(pady=(0, 15), padx=20)
+
     
-    def _create_smart_cleanup_section(self):
-        """Create smart cleanup options."""
-        cleanup_frame = ctk.CTkFrame(self.main_frame)
-        cleanup_frame.pack(fill="x", pady=(0, 15))
-        
-        cleanup_title = ctk.CTkLabel(
-            cleanup_frame,
-            text="🧹 Smart Cleanup",
-            font=ctk.CTkFont(size=16, weight="bold")
-        )
-        cleanup_title.pack(pady=(15, 10))
-        
-        # Quick cleanup button
-        quick_cleanup_btn = ctk.CTkButton(
-            cleanup_frame,
-            text="🚀 Quick Cleanup (Recommended)",
-            command=self._quick_cleanup,
-            height=40,
-            font=ctk.CTkFont(size=14, weight="bold")
-        )
-        quick_cleanup_btn.pack(pady=5, padx=20, fill="x")
-        
-        quick_desc = ctk.CTkLabel(
-            cleanup_frame,
-            text="Removes old episodes (>30 days), orphaned files, and failed transcriptions",
-            font=ctk.CTkFont(size=11),
-            text_color="gray"
-        )
-        quick_desc.pack(pady=(0, 15))
+
     
-    def _create_selective_deletion_section(self):
-        """Create simplified podcast management options."""
-        selective_frame = ctk.CTkFrame(self.main_frame)
-        selective_frame.pack(fill="x", pady=(0, 15))
-        
-        selective_title = ctk.CTkLabel(
-            selective_frame,
-            text="📻 Podcast Management",
-            font=ctk.CTkFont(size=16, weight="bold")
-        )
-        selective_title.pack(pady=(15, 10))
-        
-        # Primary action - Delete by podcast
-        self.cleanup_by_podcast_btn = ctk.CTkButton(
-            selective_frame,
-            text="🗑️ Delete Podcast Data",
-            command=self._cleanup_by_podcast,
-            font=ctk.CTkFont(size=14, weight="bold"),
-            height=40
-        )
-        self.cleanup_by_podcast_btn.pack(pady=10, padx=20, fill="x")
-        
-        podcast_desc = ctk.CTkLabel(
-            selective_frame,
-            text="Remove all episodes, transcriptions, and associated files for selected podcasts",
-            font=ctk.CTkFont(size=11),
-            text_color="gray"
-        )
-        podcast_desc.pack(pady=(0, 15))
-        
-        # Secondary cleanup options in a collapsible section
-        advanced_frame = ctk.CTkFrame(selective_frame, fg_color="transparent")
-        advanced_frame.pack(fill="x", padx=20, pady=(0, 15))
-        
-        advanced_title = ctk.CTkLabel(
-            advanced_frame,
-            text="🔧 Advanced Cleanup",
-            font=ctk.CTkFont(size=12, weight="bold")
-        )
-        advanced_title.pack(pady=(0, 5))
-        
-        # Create two columns for advanced options
-        button_frame = ctk.CTkFrame(advanced_frame, fg_color="transparent")
-        button_frame.pack(fill="x")
-        button_frame.grid_columnconfigure(0, weight=1)
-        button_frame.grid_columnconfigure(1, weight=1)
-        
-        self.cleanup_orphaned_files_btn = ctk.CTkButton(
-            button_frame,
-            text="🗂️ Orphaned Files",
-            command=self._cleanup_orphaned_files,
-            height=32
-        )
-        self.cleanup_orphaned_files_btn.grid(row=0, column=0, padx=(0, 5), pady=2, sticky="ew")
-        
-        self.cleanup_failed_transcriptions_btn = ctk.CTkButton(
-            button_frame,
-            text="❌ Failed Transcriptions",
-            command=self._cleanup_failed_transcriptions,
-            height=32
-        )
-        self.cleanup_failed_transcriptions_btn.grid(row=0, column=1, padx=(5, 0), pady=2, sticky="ew")
+
     
-    def _create_maintenance_section(self):
-        """Create maintenance options."""
-        maintenance_frame = ctk.CTkFrame(self.main_frame)
-        maintenance_frame.pack(fill="x", pady=(0, 15))
-        
-        maintenance_title = ctk.CTkLabel(
-            maintenance_frame,
-            text="🔧 Database Maintenance",
-            font=ctk.CTkFont(size=16, weight="bold")
-        )
-        maintenance_title.pack(pady=(15, 10))
-        
-        self.vacuum_database_btn = ctk.CTkButton(
-            maintenance_frame,
-            text="⚡ Optimize Database",
-            command=self._vacuum_database
-        )
-        self.vacuum_database_btn.pack(pady=5, padx=20, fill="x")
-        
-        vacuum_desc = ctk.CTkLabel(
-            maintenance_frame,
-            text="Reclaims unused space and optimizes database performance",
-            font=ctk.CTkFont(size=11),
-            text_color="gray"
-        )
-        vacuum_desc.pack(pady=(0, 15))
+
     
-    def _create_danger_zone(self):
-        """Create danger zone section."""
-        danger_frame = ctk.CTkFrame(self.main_frame, fg_color="#4a1a1a")
-        danger_frame.pack(fill="x", pady=(0, 15))
-        
-        danger_title = ctk.CTkLabel(
-            danger_frame,
-            text="⚠️ Danger Zone",
-            font=ctk.CTkFont(size=16, weight="bold"),
-            text_color="#ff6b6b"
-        )
-        danger_title.pack(pady=(15, 10))
-        
-        self.reset_database_btn = ctk.CTkButton(
-            danger_frame,
-            text="🗑️ Reset All Data",
-            command=self._reset_database,
-            fg_color="#d63031",
-            hover_color="#a71e1e"
-        )
-        self.reset_database_btn.pack(pady=5, padx=20, fill="x")
-        
-        # Close button
-        close_btn = ctk.CTkButton(
-            main_frame,
-            text="Close",
-            command=self.destroy
-        )
-        close_btn.pack(pady=10)
-        
-        # Load statistics
-        self._load_statistics()
+
     
-    def _load_statistics(self):
-        """Load and display database statistics."""
-        try:
-            with db_manager.get_session() as session:
-                from pod2pub.models.database import Podcast, Episode, Transcription
-                
-                podcast_count = session.query(Podcast).count()
-                episode_count = session.query(Episode).count()
-                transcription_count = session.query(Transcription).count()
-                
-                # Calculate storage usage (approximate)
-                import os
-                from pathlib import Path
-                
-                downloads_dir = Path("downloads")
-                storage_size = 0
-                if downloads_dir.exists():
-                    for file_path in downloads_dir.rglob("*"):
-                        if file_path.is_file():
-                            storage_size += file_path.stat().st_size
-                
-                storage_mb = storage_size / (1024 * 1024)
-                
-                stats_text = f"""Podcasts: {podcast_count}
-Episodes: {episode_count}
-Transcriptions: {transcription_count}
-Storage Used: {storage_mb:.1f} MB"""
-                
-                self.stats_label.configure(text=stats_text)
-                
-        except Exception as e:
-            self.stats_label.configure(text=f"Error loading statistics: {str(e)}")
+
     
     def _cleanup_old_episodes(self):
         """Clean up episodes older than 30 days."""
