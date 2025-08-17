@@ -361,7 +361,7 @@ class MainWindow(ctk.CTk):
         # Episode selection controls (moved below episodes)
         selection_controls_frame = ctk.CTkFrame(self.main_frame)
         selection_controls_frame.grid(row=3, column=0, padx=10, pady=10, sticky="ew")
-        selection_controls_frame.grid_columnconfigure(2, weight=1)
+        selection_controls_frame.grid_columnconfigure(4, weight=1)
         
         # Selection buttons
         self.select_all_button = ctk.CTkButton(
@@ -380,13 +380,50 @@ class MainWindow(ctk.CTk):
         )
         self.select_none_button.grid(row=0, column=1, padx=5, pady=5)
         
+        # Range selection controls
+        range_label = ctk.CTkLabel(
+            selection_controls_frame,
+            text="Range:",
+            font=ctk.CTkFont(size=11)
+        )
+        range_label.grid(row=0, column=2, padx=(15, 5), pady=5)
+        
+        self.range_from_entry = ctk.CTkEntry(
+            selection_controls_frame,
+            width=50,
+            placeholder_text="From"
+        )
+        self.range_from_entry.grid(row=0, column=3, padx=2, pady=5)
+        
+        range_to_label = ctk.CTkLabel(
+            selection_controls_frame,
+            text="to",
+            font=ctk.CTkFont(size=11)
+        )
+        range_to_label.grid(row=0, column=4, padx=2, pady=5)
+        
+        self.range_to_entry = ctk.CTkEntry(
+            selection_controls_frame,
+            width=50,
+            placeholder_text="To"
+        )
+        self.range_to_entry.grid(row=0, column=5, padx=2, pady=5)
+        
+        self.select_range_button = ctk.CTkButton(
+            selection_controls_frame,
+            text="Select Range",
+            width=90,
+            command=self._select_episode_range
+        )
+        self.select_range_button.grid(row=0, column=6, padx=5, pady=5)
+        
         # Selection count
         self.selected_count_label = ctk.CTkLabel(
             selection_controls_frame,
             text="0 episodes selected",
             font=ctk.CTkFont(size=11)
         )
-        self.selected_count_label.grid(row=0, column=2, padx=10, pady=5, sticky="e")
+        self.selected_count_label.grid(row=0, column=7, padx=10, pady=5, sticky="e")
         
         # Progress bar frame (moved to bottom)
         self.progress_frame = ctk.CTkFrame(self.main_frame)
@@ -659,6 +696,59 @@ class MainWindow(ctk.CTk):
             self._update_selection_count()
             self._update_button_states()
     
+    def _select_episode_range(self):
+        """Select episodes by episode number range."""
+        if not self.episode_frames:
+            messagebox.showwarning("No Episodes", "No episodes available to select.")
+            return
+        
+        try:
+            # Get range values from entries
+            from_text = self.range_from_entry.get().strip()
+            to_text = self.range_to_entry.get().strip()
+            
+            if not from_text or not to_text:
+                messagebox.showwarning("Invalid Range", "Please enter both 'From' and 'To' episode numbers.")
+                return
+            
+            from_num = int(from_text)
+            to_num = int(to_text)
+            
+            # Ensure from_num <= to_num
+            if from_num > to_num:
+                from_num, to_num = to_num, from_num
+            
+            # Validate range
+            total_episodes = len(self.episode_frames)
+            if from_num < 1 or to_num > total_episodes:
+                messagebox.showwarning(
+                    "Invalid Range", 
+                    f"Episode numbers must be between 1 and {total_episodes}."
+                )
+                return
+            
+            # Clear current selection
+            self._select_no_episodes()
+            
+            # Select episodes in the specified range (convert to 0-based indexing)
+            for i in range(from_num - 1, to_num):
+                episode_frame = self.episode_frames[i]
+                episode_frame.set_selected(True)
+                if episode_frame.episode not in self.selected_episodes:
+                    self.selected_episodes.append(episode_frame.episode)
+            
+            self._update_selection_count()
+            self._update_button_states()
+            
+            # Clear the input fields
+            self.range_from_entry.delete(0, "end")
+            self.range_to_entry.delete(0, "end")
+            
+        except ValueError:
+            messagebox.showerror("Invalid Input", "Please enter valid episode numbers.")
+        except Exception as e:
+            messagebox.showerror("Error", f"An error occurred: {str(e)}")
+    
     def _update_selection_count(self):
         """Update the selection count display."""
         count = len(self.selected_episodes)
@@ -775,10 +865,16 @@ class MainWindow(ctk.CTk):
     
     def _update_button_states(self):
         """Update button states based on current state."""
-        has_episodes = len(self.selected_episodes) > 0
-        self.download_button.configure(state="normal" if has_episodes else "disabled")
-        self.transcribe_button.configure(state="normal" if has_episodes else "disabled")
-        self.export_button.configure(state="normal" if has_episodes else "disabled")
+        has_episodes = bool(self.episode_frames)
+        has_selected = len(self.selected_episodes) > 0
+        
+        # Enable/disable buttons based on conditions
+        self.select_all_button.configure(state="normal" if has_episodes else "disabled")
+        self.select_none_button.configure(state="normal" if has_selected else "disabled")
+        self.select_range_button.configure(state="normal" if has_episodes else "disabled")
+        self.download_button.configure(state="normal" if has_selected else "disabled")
+        self.transcribe_button.configure(state="normal" if has_selected else "disabled")
+        self.export_button.configure(state="normal" if has_selected else "disabled")
     
     def _download_episodes(self):
         """Download selected episodes with progress indicator."""
