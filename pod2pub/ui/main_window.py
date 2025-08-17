@@ -25,11 +25,12 @@ ctk.set_default_color_theme("blue")  # Themes: "blue" (standard), "green", "dark
 class EpisodeFrame(ctk.CTkFrame):
     """Individual episode frame with checkbox and selection support."""
     
-    def __init__(self, parent, episode: Episode, selection_callback: Callable):
+    def __init__(self, parent, episode: Episode, selection_callback: Callable, is_transcribed: bool = False):
         super().__init__(parent)
         self.episode = episode
         self.selection_callback = selection_callback
         self.selected = False
+        self.is_transcribed = is_transcribed
         
         self.grid_columnconfigure(1, weight=1)
         
@@ -41,6 +42,19 @@ class EpisodeFrame(ctk.CTkFrame):
             command=self._on_checkbox_change
         )
         self.checkbox.grid(row=0, column=0, padx=5, pady=5, sticky="w")
+        
+        # Transcription status indicator
+        if self.is_transcribed:
+            self.status_indicator = ctk.CTkLabel(
+                self,
+                text="✓",
+                font=ctk.CTkFont(size=14, weight="bold"),
+                text_color="#4CAF50",  # Green color
+                width=20
+            )
+            self.status_indicator.grid(row=0, column=2, padx=5, pady=5, sticky="e")
+            # Adjust grid configuration to accommodate the indicator
+            self.grid_columnconfigure(2, weight=0)
         
         # Episode info with enhanced details
         # Use display_episode_number (date-based) if available, otherwise fall back to episode_number
@@ -348,7 +362,7 @@ class MainWindow(ctk.CTk):
             command=self._sort_episodes
         )
         self.sort_option.grid(row=0, column=1, padx=10, pady=5, sticky="w")
-        self.sort_option.set("Date (Newest First)")  # Default sort
+        self.sort_option.set("Date (Oldest First)")  # Default sort
         
         # Episodes frame with scrollbar
         self.episodes_frame = ctk.CTkScrollableFrame(
@@ -590,8 +604,9 @@ class MainWindow(ctk.CTk):
         # Store episodes for sorting
         self.current_episodes = episodes
         
-        # Display episodes
-        self._display_episodes()
+        # Apply current sort option to newly loaded episodes
+        current_sort = self.sort_option.get()
+        self._sort_episodes(current_sort)
     
     def _display_episodes(self):
         """Display the current episodes list."""
@@ -624,16 +639,38 @@ class MainWindow(ctk.CTk):
             # Assign the date-based episode number
             episode.display_episode_number = episode_numbers.get(episode, i + 1)
             
+            # Check transcription status from database
+            is_transcribed = self._check_episode_transcribed(episode)
+            
             episode_frame = EpisodeFrame(
                 self.episodes_frame,
                 episode,
-                self._on_episode_selection_change
+                self._on_episode_selection_change,
+                is_transcribed=is_transcribed
             )
             episode_frame.grid(row=i, column=0, padx=5, pady=2, sticky="ew")
             self.episode_frames.append(episode_frame)
         
         # Update selection count
         self._update_selection_count()
+    
+    def _check_episode_transcribed(self, episode: Episode) -> bool:
+        """Check if an episode has been transcribed by querying the database."""
+        if not self.current_podcast:
+            return False
+        
+        try:
+            with db_manager.get_session() as session:
+                from pod2pub.models.database import Episode as DBEpisode
+                db_episode = session.query(DBEpisode).filter(
+                    DBEpisode.podcast_id == self.current_podcast.id,
+                    DBEpisode.audio_url == episode.audio_url
+                ).first()
+                
+                return db_episode.transcribed if db_episode else False
+        except Exception as e:
+            logger.error(f"Error checking transcription status: {e}")
+            return False
     
     def _on_episode_selection_change(self, episode: Episode, selected: bool):
         """Handle individual episode selection change."""
@@ -969,9 +1006,24 @@ class MainWindow(ctk.CTk):
     
     def _cancel_operation(self):
         """Cancel current operation."""
+        if not hasattr(self, 'operation_cancelled'):
+            return
+            
         self.operation_cancelled = True
-        self.progress_label.configure(text="Cancelling...")
+        self.progress_label.configure(text="Cancelling... Please wait")
         self.cancel_button.configure(state="disabled")
+        
+        # Force UI update
+        self.update_idletasks()
+        
+        # Schedule a forced cleanup after a reasonable timeout
+        self.after(5000, self._force_operation_cleanup)  # 5 second timeout
+    
+    def _force_operation_cleanup(self):
+        """Force cleanup if operation doesn't respond to cancellation."""
+        if hasattr(self, 'operation_cancelled') and self.operation_cancelled:
+            logger.warning("Forcing operation cleanup due to timeout")
+            self._operation_cancelled()
     
     def _operation_cancelled(self):
         """Handle operation cancellation."""
@@ -981,8 +1033,14 @@ class MainWindow(ctk.CTk):
         self.total_episodes_count = 0
         self.completed_episodes_count = 0
         
+        # Re-enable cancel button
+        self.cancel_button.configure(state="normal")
+        
         self.progress_frame.grid_remove()
         self.status_label.configure(text="Operation cancelled")
+        
+        # Clear the cancellation flag
+        self.operation_cancelled = False
     
     def _transcribe_episodes(self):
         """Transcribe selected episodes with progress indicator."""
@@ -1031,40 +1089,64 @@ class MainWindow(ctk.CTk):
                     try:
                         # Check for cancellation before download
                         if self.operation_cancelled:
+                            logger.info("Transcription cancelled by user")
                             break
                             
                         # Download episode first
-                        file_path = self.audio_downloader.download_episode(
-                            episode.audio_url,
-                            episode.title
-                        )
+                        try:
+                            file_path = self.audio_downloader.download_episode(
+                                episode.audio_url,
+                                episode.title
+                            )
+                        except Exception as e:
+                            logger.error(f"Download failed for '{episode.title}': {str(e)}")
+                            failed_transcriptions.append((episode.title, f"Download failed: {str(e)}"))
+                            continue
                         
                         # Check for cancellation before transcription
                         if self.operation_cancelled:
+                            logger.info("Transcription cancelled by user")
                             break
                             
-                        # Transcribe
-                        result = self.transcription_engine.transcribe_file(file_path)
+                        # Update progress to show transcription starting
+                        self.after(0, lambda ep=episode: self.progress_label.configure(text=f"Transcribing: {ep.title[:50]}..."))
+                        
+                        # Transcribe with timeout handling
+                        try:
+                            result = self.transcription_engine.transcribe_file(file_path)
+                        except Exception as e:
+                            logger.error(f"Transcription failed for '{episode.title}': {str(e)}")
+                            failed_transcriptions.append((episode.title, f"Transcription failed: {str(e)}"))
+                            continue
+                        
+                        # Check for cancellation before database operations
+                        if self.operation_cancelled:
+                            logger.info("Transcription cancelled by user")
+                            break
                         
                         # Get episode ID from database
-                        with db_manager.get_session() as session:
-                            from pod2pub.models.database import Episode as DBEpisode
-                            db_episode = session.query(DBEpisode).filter(
-                                DBEpisode.podcast_id == self.current_podcast.id,
-                                DBEpisode.audio_url == episode.audio_url
-                            ).first()
-                            
-                            if db_episode:
-                                # Store transcription in database
-                                transcription_data = result.to_dict()
-                                transcription_data['model_used'] = 'parakeet-mlx'
-                                db_manager.create_transcription(db_episode.id, transcription_data)
-                                logger.info(f"Transcribed and stored: {episode.title} ({result.word_count} words)")
-                                successful_transcriptions += 1
-                            else:
-                                error_msg = f"Episode not found in database: {episode.title}"
-                                logger.error(error_msg)
-                                failed_transcriptions.append((episode.title, error_msg))
+                        try:
+                            with db_manager.get_session() as session:
+                                from pod2pub.models.database import Episode as DBEpisode
+                                db_episode = session.query(DBEpisode).filter(
+                                    DBEpisode.podcast_id == self.current_podcast.id,
+                                    DBEpisode.audio_url == episode.audio_url
+                                ).first()
+                                
+                                if db_episode:
+                                    # Store transcription in database
+                                    transcription_data = result.to_dict()
+                                    transcription_data['model_used'] = 'parakeet-mlx'
+                                    db_manager.create_transcription(db_episode.id, transcription_data)
+                                    logger.info(f"Transcribed and stored: {episode.title} ({result.word_count} words)")
+                                    successful_transcriptions += 1
+                                else:
+                                    error_msg = f"Episode not found in database: {episode.title}"
+                                    logger.error(error_msg)
+                                    failed_transcriptions.append((episode.title, error_msg))
+                        except Exception as e:
+                            logger.error(f"Database error for '{episode.title}': {str(e)}")
+                            failed_transcriptions.append((episode.title, f"Database error: {str(e)}"))
                         
                     except FileNotFoundError as e:
                         error_msg = f"Audio file not found for '{episode.title}': {str(e)}"
@@ -1144,6 +1226,9 @@ class MainWindow(ctk.CTk):
         # Enable export button if any transcriptions were successful
         if successful_count > 0:
             self.export_button.configure(state="normal")
+        
+        # Refresh episode display to update transcription markers
+        self._display_episodes()
     
     def _transcribe_error(self, error_msg: str):
         """Handle transcription error."""
