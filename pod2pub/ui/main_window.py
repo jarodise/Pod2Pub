@@ -280,21 +280,15 @@ class MainWindow(ctk.CTk):
         self.parse_button.grid(row=3, column=0, padx=20, pady=10, sticky="ew")
         
         # Action buttons
-        self.download_button = ctk.CTkButton(
-            self.sidebar_frame,
-            text="Download Selected",
-            command=self._download_episodes,
-            state="disabled"
-        )
-        self.download_button.grid(row=5, column=0, padx=20, pady=5, sticky="ew")
-        
         self.transcribe_button = ctk.CTkButton(
             self.sidebar_frame,
             text="Transcribe Selected",
             command=self._transcribe_episodes,
             state="disabled"
         )
-        self.transcribe_button.grid(row=6, column=0, padx=20, pady=5, sticky="ew")
+        self.transcribe_button.grid(row=5, column=0, padx=20, pady=5, sticky="ew")
+        
+        # Note: Download functionality is preserved internally for transcription process
         
         # Export button
         self.export_button = ctk.CTkButton(
@@ -303,7 +297,7 @@ class MainWindow(ctk.CTk):
             command=self._export_transcriptions,
             state="disabled"
         )
-        self.export_button.grid(row=7, column=0, padx=20, pady=5, sticky="ew")
+        self.export_button.grid(row=6, column=0, padx=20, pady=5, sticky="ew")
         
         # Database Management button
         self.db_management_button = ctk.CTkButton(
@@ -311,7 +305,7 @@ class MainWindow(ctk.CTk):
             text="Database Management",
             command=self._open_db_management
         )
-        self.db_management_button.grid(row=8, column=0, padx=20, pady=5, sticky="ew")
+        self.db_management_button.grid(row=7, column=0, padx=20, pady=5, sticky="ew")
         
         # Status label
         self.status_label = ctk.CTkLabel(
@@ -320,7 +314,7 @@ class MainWindow(ctk.CTk):
             font=ctk.CTkFont(size=11),
             text_color="gray70"
         )
-        self.status_label.grid(row=9, column=0, padx=20, pady=(20, 10))
+        self.status_label.grid(row=8, column=0, padx=20, pady=(20, 10))
     
     def _create_main_content(self):
         """Create the main content area."""
@@ -909,7 +903,6 @@ class MainWindow(ctk.CTk):
         self.select_all_button.configure(state="normal" if has_episodes else "disabled")
         self.select_none_button.configure(state="normal" if has_selected else "disabled")
         self.select_range_button.configure(state="normal" if has_episodes else "disabled")
-        self.download_button.configure(state="normal" if has_selected else "disabled")
         self.transcribe_button.configure(state="normal" if has_selected else "disabled")
         self.export_button.configure(state="normal" if has_selected else "disabled")
     
@@ -1140,6 +1133,14 @@ class MainWindow(ctk.CTk):
                                     db_manager.create_transcription(db_episode.id, transcription_data)
                                     logger.info(f"Transcribed and stored: {episode.title} ({result.word_count} words)")
                                     successful_transcriptions += 1
+                                    
+                                    # Clean up audio file after successful transcription
+                                    try:
+                                        if file_path and Path(file_path).exists():
+                                            Path(file_path).unlink()
+                                            logger.info(f"Cleaned up audio file: {file_path}")
+                                    except Exception as cleanup_error:
+                                        logger.warning(f"Failed to cleanup audio file {file_path}: {str(cleanup_error)}")
                                 else:
                                     error_msg = f"Episode not found in database: {episode.title}"
                                     logger.error(error_msg)
@@ -1697,7 +1698,7 @@ class DatabaseManagementDialog(ctk.CTkToplevel):
             var.set(select_all)
     
     def _delete_selected_podcasts(self, dialog):
-        """Delete selected podcasts."""
+        """Delete selected podcasts and all associated files."""
         selected_podcasts = []
         for podcast_id, (var, podcast) in self.podcast_vars.items():
             if var.get():
@@ -1710,27 +1711,58 @@ class DatabaseManagementDialog(ctk.CTkToplevel):
         podcast_names = [p.title for p in selected_podcasts]
         if not messagebox.askyesno("Confirm Deletion", 
                                   f"Are you sure you want to delete {len(selected_podcasts)} podcast(s)?\n\n" +
+                                  "This will remove all episodes, transcriptions, and associated files.\n\n" +
                                   "\n".join(podcast_names[:5]) + 
                                   ("\n..." if len(podcast_names) > 5 else "")):
             return
         
         try:
+            total_episodes = 0
+            total_files_cleaned = 0
+            
             with db_manager.get_session() as session:
-                from pod2pub.models.database import Podcast
+                from pod2pub.models.database import Podcast, Episode
                 
-                total_episodes = 0
                 for podcast in selected_podcasts:
-                    total_episodes += len(podcast.episodes)
+                    # Get all episodes for this podcast to clean up files
+                    episodes = session.query(Episode).filter_by(podcast_id=podcast.id).all()
+                    total_episodes += len(episodes)
+                    
+                    # Clean up associated files for each episode
+                    for episode in episodes:
+                        # Clean up audio files
+                        if episode.download_path and Path(episode.download_path).exists():
+                            try:
+                                Path(episode.download_path).unlink()
+                                total_files_cleaned += 1
+                                logger.info(f"Deleted audio file: {episode.download_path}")
+                            except Exception as e:
+                                logger.warning(f"Failed to delete audio file {episode.download_path}: {str(e)}")
+                        
+                        # Clean up any local file paths
+                        if episode.local_file_path and Path(episode.local_file_path).exists():
+                            try:
+                                Path(episode.local_file_path).unlink()
+                                total_files_cleaned += 1
+                                logger.info(f"Deleted local file: {episode.local_file_path}")
+                            except Exception as e:
+                                logger.warning(f"Failed to delete local file {episode.local_file_path}: {str(e)}")
+                    
+                    # Delete the podcast (cascades to episodes and transcriptions)
                     session.delete(podcast)
                 
                 session.commit()
             
-            messagebox.showinfo("Deletion Complete", 
-                              f"Successfully deleted {len(selected_podcasts)} podcast(s) and {total_episodes} episode(s).")
+            success_msg = f"Successfully deleted {len(selected_podcasts)} podcast(s) and {total_episodes} episode(s)."
+            if total_files_cleaned > 0:
+                success_msg += f"\nCleaned up {total_files_cleaned} associated files."
+            
+            messagebox.showinfo("Deletion Complete", success_msg)
             dialog.destroy()
             self._load_statistics()
             
         except Exception as e:
+            logger.error(f"Failed to delete podcasts: {str(e)}")
             messagebox.showerror("Deletion Error", f"Failed to delete podcasts: {str(e)}")
     
     def _cleanup_old_episodes_silent(self):
@@ -1879,52 +1911,67 @@ class DatabaseManagementDialog(ctk.CTkToplevel):
         quick_desc.pack(pady=(0, 15))
     
     def _create_selective_deletion_section(self):
-        """Create selective deletion options."""
+        """Create simplified podcast management options."""
         selective_frame = ctk.CTkFrame(self.main_frame)
         selective_frame.pack(fill="x", pady=(0, 15))
         
         selective_title = ctk.CTkLabel(
             selective_frame,
-            text="🎯 Selective Cleanup",
+            text="📻 Podcast Management",
             font=ctk.CTkFont(size=16, weight="bold")
         )
         selective_title.pack(pady=(15, 10))
         
-        # Create two columns for buttons
-        button_frame = ctk.CTkFrame(selective_frame, fg_color="transparent")
-        button_frame.pack(fill="x", padx=20, pady=(0, 15))
+        # Primary action - Delete by podcast
+        self.cleanup_by_podcast_btn = ctk.CTkButton(
+            selective_frame,
+            text="🗑️ Delete Podcast Data",
+            command=self._cleanup_by_podcast,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            height=40
+        )
+        self.cleanup_by_podcast_btn.pack(pady=10, padx=20, fill="x")
+        
+        podcast_desc = ctk.CTkLabel(
+            selective_frame,
+            text="Remove all episodes, transcriptions, and associated files for selected podcasts",
+            font=ctk.CTkFont(size=11),
+            text_color="gray"
+        )
+        podcast_desc.pack(pady=(0, 15))
+        
+        # Secondary cleanup options in a collapsible section
+        advanced_frame = ctk.CTkFrame(selective_frame, fg_color="transparent")
+        advanced_frame.pack(fill="x", padx=20, pady=(0, 15))
+        
+        advanced_title = ctk.CTkLabel(
+            advanced_frame,
+            text="🔧 Advanced Cleanup",
+            font=ctk.CTkFont(size=12, weight="bold")
+        )
+        advanced_title.pack(pady=(0, 5))
+        
+        # Create two columns for advanced options
+        button_frame = ctk.CTkFrame(advanced_frame, fg_color="transparent")
+        button_frame.pack(fill="x")
         button_frame.grid_columnconfigure(0, weight=1)
         button_frame.grid_columnconfigure(1, weight=1)
         
-        # Left column
-        self.cleanup_old_episodes_btn = ctk.CTkButton(
-            button_frame,
-            text="📅 Old Episodes (>30 days)",
-            command=self._cleanup_old_episodes
-        )
-        self.cleanup_old_episodes_btn.grid(row=0, column=0, padx=(0, 5), pady=2, sticky="ew")
-        
         self.cleanup_orphaned_files_btn = ctk.CTkButton(
             button_frame,
-            text="🗂️ Orphaned Audio Files",
-            command=self._cleanup_orphaned_files
+            text="🗂️ Orphaned Files",
+            command=self._cleanup_orphaned_files,
+            height=32
         )
-        self.cleanup_orphaned_files_btn.grid(row=1, column=0, padx=(0, 5), pady=2, sticky="ew")
+        self.cleanup_orphaned_files_btn.grid(row=0, column=0, padx=(0, 5), pady=2, sticky="ew")
         
-        # Right column
         self.cleanup_failed_transcriptions_btn = ctk.CTkButton(
             button_frame,
             text="❌ Failed Transcriptions",
-            command=self._cleanup_failed_transcriptions
+            command=self._cleanup_failed_transcriptions,
+            height=32
         )
         self.cleanup_failed_transcriptions_btn.grid(row=0, column=1, padx=(5, 0), pady=2, sticky="ew")
-        
-        self.cleanup_by_podcast_btn = ctk.CTkButton(
-            button_frame,
-            text="📻 By Podcast",
-            command=self._cleanup_by_podcast
-        )
-        self.cleanup_by_podcast_btn.grid(row=1, column=1, padx=(5, 0), pady=2, sticky="ew")
     
     def _create_maintenance_section(self):
         """Create maintenance options."""
