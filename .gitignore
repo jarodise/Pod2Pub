@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+.env
+
+# Node
+node_modules/
+build/
+dist/
+.npm/
+
+# Workspace files
+workspace/

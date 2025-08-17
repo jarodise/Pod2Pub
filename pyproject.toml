@@ -1,0 +1,58 @@
+[build-system]
+requires = ["pdm-backend"]
+build-backend = "pdm.backend"
+
+[project]
+name = "pod2pub"
+version = "0.1.0"
+description = "Convert podcast episodes to publication-ready content"
+authors = [
+    {name = "Pod2Pub Team", email = "team@pod2pub.com"},
+]
+dependencies = [
+    "customtkinter>=5.2.0",
+    "feedparser>=6.0.0",
+    "requests>=2.31.0",
+    "pydantic>=2.0.0",
+    "pydantic-settings>=2.10.1",
+    "sqlalchemy>=2.0.0",
+    "parakeet-mlx @ git+https://github.com/senstella/parakeet-mlx.git",
+    "yt-dlp>=2023.7.6",
+    "python-dotenv>=1.0.0",
+    "pillow>=10.0.0",
+    "tkinter-tooltip>=2.0.0",
+    "reportlab>=4.0.0",
+    "ebooklib>=0.18",
+]
+requires-python = ">=3.10"
+readme = "README.md"
+license = {text = "MIT"}
+
+[project.scripts]
+pod2pub = "pod2pub.main:main"
+
+[tool.pdm]
+distribution = true
+
+[tool.pdm.dev-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "black>=23.0.0",
+    "isort>=5.12.0",
+    "flake8>=6.0.0",
+    "mypy>=1.0.0",
+]
+
+[tool.black]
+line-length = 88
+target-version = ['py310']
+
+[tool.isort]
+profile = "black"
+line_length = 88
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
