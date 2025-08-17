@@ -1463,14 +1463,18 @@ class MainWindow(ctk.CTk):
             # Add CSS
             style = 'body { font-family: serif; margin: 2em; } h1 { color: #333; }'
             nav_css = epub.EpubItem(
-                uid="nav",
+                uid="style",
                 file_name="style/nav.css",
                 media_type="text/css",
                 content=style
             )
             book.add_item(nav_css)
             
-            # Create spine
+            # Link CSS to chapters
+            for chapter in chapters:
+                chapter.add_item(nav_css)
+            
+            # Create spine (don't include CSS in spine)
             book.spine = ['nav'] + chapters
             
             # Write EPUB file
