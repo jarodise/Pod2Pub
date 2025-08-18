@@ -2,6 +2,8 @@
 
 import feedparser
 import requests
+import json
+import re
 from typing import Dict, List, Optional, Any
 from urllib.parse import urljoin, urlparse
 
@@ -59,7 +61,7 @@ class RSSParser:
         """Parse RSS feed and return structured data.
         
         Args:
-            url: RSS feed URL
+            url: RSS feed URL or Apple Podcast URL
             
         Returns:
             Dictionary containing feed metadata and episodes
@@ -69,6 +71,12 @@ class RSSParser:
         """
         try:
             logger.info(f"Parsing RSS feed: {url}")
+            
+            # Check if this is an Apple Podcast URL and convert to RSS
+            if self._is_apple_podcast_url(url):
+                logger.info("Detected Apple Podcast URL, converting to RSS feed")
+                url = self._get_rss_from_apple_podcast(url)
+                logger.info(f"Converted to RSS feed: {url}")
             
             # Fetch and parse feed
             response = self.session.get(url, timeout=30)
@@ -173,3 +181,65 @@ class RSSParser:
             except (ValueError, TypeError):
                 pass
         return None
+    
+    def _is_apple_podcast_url(self, url: str) -> bool:
+        """Check if URL is an Apple Podcast URL."""
+        apple_podcast_patterns = [
+            r'https?://podcasts\.apple\.com/',
+            r'https?://itunes\.apple\.com/.*podcast/',
+            r'itms://'
+        ]
+        
+        for pattern in apple_podcast_patterns:
+            if re.search(pattern, url, re.IGNORECASE):
+                return True
+        return False
+    
+    def _extract_podcast_id(self, url: str) -> Optional[str]:
+        """Extract podcast ID from Apple Podcast URL."""
+        # Pattern for URLs like: https://podcasts.apple.com/us/podcast/podcast-name/id1234567890
+        # or https://itunes.apple.com/us/podcast/podcast-name/id1234567890
+        id_pattern = r'/id(\d+)'
+        match = re.search(id_pattern, url)
+        if match:
+            return match.group(1)
+        
+        # Pattern for itms:// URLs
+        if url.startswith('itms://'):
+            # Convert itms:// to https://
+            url = url.replace('itms://', 'https://')
+            match = re.search(id_pattern, url)
+            if match:
+                return match.group(1)
+        
+        return None
+    
+    def _get_rss_from_apple_podcast(self, url: str) -> str:
+        """Convert Apple Podcast URL to RSS feed URL using iTunes Lookup API."""
+        podcast_id = self._extract_podcast_id(url)
+        if not podcast_id:
+            raise Exception(f"Could not extract podcast ID from Apple Podcast URL: {url}")
+        
+        # Use iTunes Lookup API
+        lookup_url = f"https://itunes.apple.com/lookup?id={podcast_id}"
+        
+        try:
+            response = self.session.get(lookup_url, timeout=30)
+            response.raise_for_status()
+            
+            data = response.json()
+            
+            if not data.get('results'):
+                raise Exception(f"No podcast found for ID: {podcast_id}")
+            
+            podcast_info = data['results'][0]
+            
+            if 'feedUrl' not in podcast_info:
+                raise Exception(f"No RSS feed URL found for podcast ID: {podcast_id}")
+            
+            return podcast_info['feedUrl']
+            
+        except requests.RequestException as e:
+            raise Exception(f"Failed to lookup podcast RSS feed: {e}")
+        except json.JSONDecodeError as e:
+            raise Exception(f"Failed to parse iTunes Lookup API response: {e}")
