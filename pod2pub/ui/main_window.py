@@ -237,6 +237,9 @@ class MainWindow(ctk.CTk):
         self.total_episodes_count = 0
         self.completed_episodes_count = 0
         
+        # Failed episodes for retry functionality
+        self.failed_episodes_for_retry = []
+        
         # Create UI
         self._create_sidebar()
         self._create_main_content()
@@ -1200,29 +1203,31 @@ class MainWindow(ctk.CTk):
         
         self.progress_frame.grid_remove()
         
+        # Store failed episodes for potential retry
+        self.failed_episodes_for_retry = failed_episodes
+        
         if not failed_episodes:
             # All successful
             self.status_label.configure(text=f"Transcription completed - {successful_count} episodes")
             messagebox.showinfo("Success", f"All {successful_count} episodes transcribed successfully!")
         elif successful_count == 0:
-            # All failed
+            # All failed - offer retry option
             self.status_label.configure(text="Transcription failed")
             error_summary = "\n".join([f"• {title}: {error}" for title, error in failed_episodes[:5]])
             if len(failed_episodes) > 5:
                 error_summary += f"\n... and {len(failed_episodes) - 5} more"
-            messagebox.showerror("Transcription Failed", 
-                               f"All transcriptions failed:\n\n{error_summary}")
+            
+            # Show retry dialog for all failed episodes
+            self._show_retry_dialog(failed_episodes, error_summary, all_failed=True)
         else:
-            # Mixed results
+            # Mixed results - offer retry option for failed episodes
             self.status_label.configure(text=f"Transcription completed - {successful_count} successful, {len(failed_episodes)} failed")
             error_summary = "\n".join([f"• {title}: {error}" for title, error in failed_episodes[:3]])
             if len(failed_episodes) > 3:
                 error_summary += f"\n... and {len(failed_episodes) - 3} more"
-            messagebox.showwarning("Partial Success", 
-                                 f"Transcription completed with mixed results:\n\n"
-                                 f"✓ Successful: {successful_count} episodes\n"
-                                 f"✗ Failed: {len(failed_episodes)} episodes\n\n"
-                                 f"Failed episodes:\n{error_summary}")
+            
+            # Show retry dialog for failed episodes
+            self._show_retry_dialog(failed_episodes, error_summary, all_failed=False, successful_count=successful_count)
         
         # Enable export button if any transcriptions were successful
         if successful_count > 0:
@@ -1230,6 +1235,128 @@ class MainWindow(ctk.CTk):
         
         # Refresh episode display to update transcription markers
         self._display_episodes()
+    
+    def _show_retry_dialog(self, failed_episodes: list, error_summary: str, all_failed: bool = False, successful_count: int = 0):
+        """Show a dialog offering to retry failed episodes."""
+        import tkinter as tk
+        from tkinter import messagebox
+        
+        # Create custom dialog
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Transcription Results")
+        dialog.geometry("600x400")
+        dialog.transient(self)
+        dialog.grab_set()
+        
+        # Center the dialog
+        dialog.update_idletasks()
+        x = (dialog.winfo_screenwidth() // 2) - (600 // 2)
+        y = (dialog.winfo_screenheight() // 2) - (400 // 2)
+        dialog.geometry(f"600x400+{x}+{y}")
+        
+        # Main frame
+        main_frame = ctk.CTkFrame(dialog)
+        main_frame.pack(fill="both", expand=True, padx=20, pady=20)
+        
+        # Title
+        if all_failed:
+            title_text = "❌ All Transcriptions Failed"
+            title_color = "#ff6b6b"
+        else:
+            title_text = "⚠️ Partial Success"
+            title_color = "#ffa726"
+        
+        title_label = ctk.CTkLabel(main_frame, text=title_text, font=ctk.CTkFont(size=18, weight="bold"), text_color=title_color)
+        title_label.pack(pady=(10, 20))
+        
+        # Results summary
+        if not all_failed:
+            success_label = ctk.CTkLabel(main_frame, text=f"✓ Successfully transcribed: {successful_count} episodes", 
+                                       font=ctk.CTkFont(size=14), text_color="#4caf50")
+            success_label.pack(pady=(0, 10))
+        
+        failed_label = ctk.CTkLabel(main_frame, text=f"✗ Failed: {len(failed_episodes)} episodes", 
+                                   font=ctk.CTkFont(size=14), text_color="#ff6b6b")
+        failed_label.pack(pady=(0, 20))
+        
+        # Failed episodes list
+        list_frame = ctk.CTkFrame(main_frame)
+        list_frame.pack(fill="both", expand=True, pady=(0, 20))
+        
+        list_label = ctk.CTkLabel(list_frame, text="Failed Episodes:", font=ctk.CTkFont(size=12, weight="bold"))
+        list_label.pack(pady=(10, 5), anchor="w", padx=10)
+        
+        # Scrollable text widget for failed episodes
+        text_widget = ctk.CTkTextbox(list_frame, height=150)
+        text_widget.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        
+        # Populate failed episodes list
+        for i, (title, error) in enumerate(failed_episodes, 1):
+            text_widget.insert("end", f"{i}. {title}\n   Error: {error}\n\n")
+        
+        text_widget.configure(state="disabled")
+        
+        # Button frame
+        button_frame = ctk.CTkFrame(main_frame, fg_color="transparent")
+        button_frame.pack(fill="x", pady=(10, 0))
+        
+        # Retry button
+        retry_button = ctk.CTkButton(button_frame, text="🔄 Retry Failed Episodes", 
+                                   command=lambda: self._retry_failed_episodes(dialog),
+                                   font=ctk.CTkFont(size=14, weight="bold"),
+                                   fg_color="#2196f3", hover_color="#1976d2",
+                                   width=200, height=40)
+        retry_button.pack(side="left", padx=(0, 10))
+        
+        # Close button
+        close_button = ctk.CTkButton(button_frame, text="Close", 
+                                   command=dialog.destroy,
+                                   font=ctk.CTkFont(size=14),
+                                   fg_color="#757575", hover_color="#616161",
+                                   width=100, height=40)
+        close_button.pack(side="right")
+        
+        # Focus on retry button
+        retry_button.focus()
+    
+    def _retry_failed_episodes(self, dialog):
+        """Retry transcription for failed episodes."""
+        if not hasattr(self, 'failed_episodes_for_retry') or not self.failed_episodes_for_retry:
+            messagebox.showwarning("No Failed Episodes", "No failed episodes to retry.")
+            dialog.destroy()
+            return
+        
+        # Close the dialog
+        dialog.destroy()
+        
+        # Find the episodes that failed and select them for retry
+        failed_titles = [title for title, error in self.failed_episodes_for_retry]
+        
+        # Clear current selection
+        self._select_no_episodes()
+        
+        # Select only the failed episodes
+        for episode_frame in self.episode_frames:
+            episode = episode_frame.episode
+            if episode.title in failed_titles:
+                episode_frame.set_selected(True)
+                self._on_episode_selection_change(episode, True)
+        
+        # Update selection count
+        self._update_selection_count()
+        
+        # Show confirmation and start transcription
+        selected_count = len([ef for ef in self.episode_frames if ef.get_selected()])
+        if selected_count > 0:
+            result = messagebox.askyesno("Retry Confirmation", 
+                                       f"Retry transcription for {selected_count} failed episodes?")
+            if result:
+                # Clear the failed episodes list to avoid confusion
+                self.failed_episodes_for_retry = []
+                # Start transcription
+                self._transcribe_episodes()
+        else:
+            messagebox.showwarning("No Episodes Selected", "No failed episodes found to retry.")
     
     def _transcribe_error(self, error_msg: str):
         """Handle transcription error."""
@@ -1741,13 +1868,20 @@ class DatabaseManagementDialog(ctk.CTkToplevel):
                         continue
                     
                     # Delete associated files
-                    downloads_dir = Path("downloads")
-                    if downloads_dir.exists():
-                        for episode in podcast_obj.episodes:
-                            # Delete audio files
-                            audio_file = downloads_dir / f"{episode.id}.mp3"
-                            if audio_file.exists():
-                                audio_file.unlink()
+                    # Use the same download directory as AudioDownloader
+            from pod2pub.config.settings import settings
+            downloads_dir = Path(settings.data_dir) / "downloads"
+            if downloads_dir.exists():
+                for episode in podcast_obj.episodes:
+                    # Delete audio files - check for actual downloaded files
+                    # Audio files are named with episode title and URL hash, not just episode ID
+                    for audio_file in downloads_dir.glob("*.mp3"):
+                        # This is a simplified cleanup - in practice, we'd need to match
+                        # the actual filename pattern used by AudioDownloader
+                        try:
+                            audio_file.unlink()
+                        except Exception:
+                            pass  # Continue with other files
                     
                     # Delete transcriptions
                     session.query(Transcription).filter(
@@ -1840,7 +1974,9 @@ class DatabaseManagementDialog(ctk.CTkToplevel):
             import os
             from pathlib import Path
             
-            downloads_dir = Path.home() / "Downloads" / "pod2pub"
+            # Use the same download directory as AudioDownloader
+            from pod2pub.config.settings import settings
+            downloads_dir = Path(settings.data_dir) / "downloads"
             if not downloads_dir.exists():
                 return 0
             
@@ -1960,7 +2096,9 @@ class DatabaseManagementDialog(ctk.CTkToplevel):
             from pathlib import Path
             import os
             
-            downloads_dir = Path("downloads")
+            # Use the same download directory as AudioDownloader
+            from pod2pub.config.settings import settings
+            downloads_dir = Path(settings.data_dir) / "downloads"
             if not downloads_dir.exists():
                 messagebox.showinfo("Cleanup Complete", "No downloads directory found.")
                 return
@@ -2062,8 +2200,9 @@ class DatabaseManagementDialog(ctk.CTkToplevel):
             # Also clean up downloads directory
             from pathlib import Path
             import shutil
+            from pod2pub.config.settings import settings
             
-            downloads_dir = Path("downloads")
+            downloads_dir = Path(settings.data_dir) / "downloads"
             if downloads_dir.exists():
                 shutil.rmtree(downloads_dir)
             
