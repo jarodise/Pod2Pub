@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 from datetime import datetime
 import time
+from PIL import Image, ImageTk
 
 from pod2pub.services.rss_parser import RSSParser, Episode
 from pod2pub.services.audio_downloader import AudioDownloader, DownloadProgress
@@ -244,7 +245,39 @@ class MainWindow(ctk.CTk):
         self._create_sidebar()
         self._create_main_content()
         
+        # Set window icon
+        self._set_window_icon()
+        
         logger.info("Main window initialized")
+    
+    def _set_window_icon(self):
+        """Set the window icon from PNG file."""
+        try:
+            # Get the path to the PNG icon
+            icon_path = Path(__file__).parent.parent.parent / "audiobook-svgrepo-com.png"
+            
+            if icon_path.exists():
+                # Load the PNG image
+                image = Image.open(icon_path)
+                
+                # Resize to appropriate icon size if needed
+                image = image.resize((64, 64), Image.Resampling.LANCZOS)
+                
+                # Convert to PhotoImage for tkinter
+                photo = ImageTk.PhotoImage(image)
+                
+                # Set the icon
+                self.iconphoto(True, photo)
+                
+                # Keep a reference to prevent garbage collection
+                self._icon_photo = photo
+                
+                logger.info("Window icon set successfully")
+            else:
+                logger.warning(f"Icon file not found at {icon_path}")
+                
+        except Exception as e:
+            logger.warning(f"Failed to set window icon: {e}")
     
     def _create_sidebar(self):
         """Create the sidebar with controls."""

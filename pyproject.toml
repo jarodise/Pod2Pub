@@ -11,17 +11,17 @@ authors = [
 ]
 dependencies = [
     "customtkinter>=5.2.0",
-    "feedparser>=6.0.0",
+    "feedparser>=6.0.10",
     "requests>=2.31.0",
-    "pydantic>=2.0.0",
-    "pydantic-settings>=2.10.1",
-    "sqlalchemy>=2.0.0",
-    "parakeet-mlx @ git+https://github.com/senstella/parakeet-mlx.git",
-    "yt-dlp>=2023.7.6",
+    "pydantic>=2.5.0",
+    "pydantic-settings>=2.1.0",
+    "sqlalchemy>=2.0.23",
+    "parakeet-mlx>=0.0.3",
+    "yt-dlp>=2023.12.30",
     "python-dotenv>=1.0.0",
-    "pillow>=10.0.0",
-    "tkinter-tooltip>=2.0.0",
-    "reportlab>=4.0.0",
+    "pillow>=10.1.0",
+    "tkinter-tooltip>=2.2.0",
+    "reportlab>=4.0.7",
     "ebooklib>=0.18",
 ]
 requires-python = ">=3.10"
