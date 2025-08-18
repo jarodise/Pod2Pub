@@ -283,7 +283,7 @@ class MainWindow(ctk.CTk):
         """Create the sidebar with controls."""
         self.sidebar_frame = ctk.CTkFrame(self, width=250, corner_radius=0)
         self.sidebar_frame.grid(row=0, column=0, rowspan=4, sticky="nsew")
-        self.sidebar_frame.grid_rowconfigure(4, weight=1)
+        self.sidebar_frame.grid_rowconfigure(6, weight=1)
         
         # App title
         self.logo_label = ctk.CTkLabel(
@@ -315,6 +315,25 @@ class MainWindow(ctk.CTk):
         )
         self.parse_button.grid(row=3, column=0, padx=20, pady=10, sticky="ew")
         
+        # History section
+        self.history_label = ctk.CTkLabel(
+            self.sidebar_frame,
+            text="Recent Podcasts:",
+            anchor="w",
+            font=ctk.CTkFont(size=12, weight="bold")
+        )
+        self.history_label.grid(row=4, column=0, padx=20, pady=(10, 5), sticky="ew")
+        
+        # History frame for podcast list
+        self.history_frame = ctk.CTkScrollableFrame(
+            self.sidebar_frame,
+            height=120
+        )
+        self.history_frame.grid(row=5, column=0, padx=20, pady=(0, 10), sticky="ew")
+        
+        # Load recent podcasts
+        self._load_recent_podcasts()
+        
         # Action buttons
         self.transcribe_button = ctk.CTkButton(
             self.sidebar_frame,
@@ -322,7 +341,7 @@ class MainWindow(ctk.CTk):
             command=self._transcribe_episodes,
             state="disabled"
         )
-        self.transcribe_button.grid(row=5, column=0, padx=20, pady=5, sticky="ew")
+        self.transcribe_button.grid(row=7, column=0, padx=20, pady=5, sticky="ew")
         
         # Note: Download functionality is preserved internally for transcription process
         
@@ -333,7 +352,7 @@ class MainWindow(ctk.CTk):
             command=self._export_transcriptions,
             state="disabled"
         )
-        self.export_button.grid(row=6, column=0, padx=20, pady=5, sticky="ew")
+        self.export_button.grid(row=8, column=0, padx=20, pady=5, sticky="ew")
         
         # Database Management button
         self.db_management_button = ctk.CTkButton(
@@ -341,7 +360,7 @@ class MainWindow(ctk.CTk):
             text="Database Management",
             command=self._open_db_management
         )
-        self.db_management_button.grid(row=7, column=0, padx=20, pady=5, sticky="ew")
+        self.db_management_button.grid(row=9, column=0, padx=20, pady=5, sticky="ew")
         
         # Status label
         self.status_label = ctk.CTkLabel(
@@ -350,7 +369,7 @@ class MainWindow(ctk.CTk):
             font=ctk.CTkFont(size=11),
             text_color="gray70"
         )
-        self.status_label.grid(row=8, column=0, padx=20, pady=(20, 10))
+        self.status_label.grid(row=10, column=0, padx=20, pady=(20, 10))
     
     def _create_main_content(self):
         """Create the main content area."""
@@ -608,6 +627,9 @@ class MainWindow(ctk.CTk):
             self._update_episodes_list(episodes)
             self._update_button_states()
             
+            # Refresh the recent podcasts history
+            self._load_recent_podcasts()
+            
             self.status_label.configure(text=f"Loaded {len(episodes)} episodes")
             
         except Exception as e:
@@ -628,6 +650,54 @@ class MainWindow(ctk.CTk):
         """Update podcast information display."""
         title = feed_info.get('title', 'Unknown Podcast')
         self.podcast_title_label.configure(text=title)
+    
+    def _load_recent_podcasts(self):
+        """Load and display recent podcasts in the history section."""
+        try:
+            recent_podcasts = db_manager.get_recent_podcasts(5)
+            
+            # Clear existing history items
+            for widget in self.history_frame.winfo_children():
+                widget.destroy()
+            
+            if not recent_podcasts:
+                no_history_label = ctk.CTkLabel(
+                    self.history_frame,
+                    text="No recent podcasts",
+                    font=ctk.CTkFont(size=10),
+                    text_color="gray60"
+                )
+                no_history_label.pack(pady=5)
+                return
+            
+            for podcast in recent_podcasts:
+                # Create clickable podcast button
+                podcast_button = ctk.CTkButton(
+                    self.history_frame,
+                    text=podcast.title[:40] + "..." if len(podcast.title) > 40 else podcast.title,
+                    command=lambda p=podcast: self._load_podcast_from_history(p),
+                    height=25,
+                    font=ctk.CTkFont(size=10),
+                    anchor="w"
+                )
+                podcast_button.pack(fill="x", pady=2)
+                
+        except Exception as e:
+            logger.error(f"Error loading recent podcasts: {e}")
+    
+    def _load_podcast_from_history(self, podcast):
+        """Load a podcast from history by parsing its RSS feed."""
+        try:
+            # Set the RSS URL in the entry field
+            self.rss_entry.delete(0, tk.END)
+            self.rss_entry.insert(0, podcast.rss_url)
+            
+            # Parse the feed
+            self._parse_feed()
+            
+        except Exception as e:
+            logger.error(f"Error loading podcast from history: {e}")
+            messagebox.showerror("Error", f"Failed to load podcast: {str(e)}")
     
     def _update_episodes_list(self, episodes: List[Episode]):
         """Update the episodes list display."""

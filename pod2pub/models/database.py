@@ -296,6 +296,11 @@ class DatabaseManager:
             if episode_id:
                 query = query.filter_by(episode_id=episode_id)
             return query.all()
+    
+    def get_recent_podcasts(self, limit: int = 5) -> List[Podcast]:
+        """Get the most recently updated podcasts."""
+        with self.get_session() as session:
+            return session.query(Podcast).order_by(Podcast.updated_at.desc()).limit(limit).all()
 
 
 # Global database manager instance
