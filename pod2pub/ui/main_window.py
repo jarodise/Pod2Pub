@@ -148,7 +148,13 @@ class EpisodeFrame(ctk.CTkFrame):
     def set_selected(self, selected: bool):
         """Set the selection state."""
         self.selected = selected
-        self.checkbox.select() if selected else self.checkbox.deselect()
+        # Update checkbox state without triggering callback
+        if selected:
+            self.checkbox.select()
+        else:
+            self.checkbox.deselect()
+        # Force UI update
+        self.checkbox.update_idletasks()
         self.selection_callback(self.episode, selected)
     
     def get_selected(self) -> bool:
