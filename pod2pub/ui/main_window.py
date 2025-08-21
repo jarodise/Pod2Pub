@@ -1153,6 +1153,27 @@ class MainWindow(ctk.CTk):
             messagebox.showwarning("No Selection", "Please select episodes to transcribe.")
             return
         
+        # Check for already transcribed episodes
+        already_transcribed = [ep for ep in self.selected_episodes if self._check_episode_transcribed(ep)]
+        
+        if already_transcribed:
+            response = messagebox.askyesnocancel(
+                "Already Transcribed", 
+                f"{len(already_transcribed)} of the selected episodes are already transcribed.\n\n"
+                f"• Click 'Yes' to re-transcribe all selected episodes\n"
+                f"• Click 'No' to skip already transcribed episodes\n"
+                f"• Click 'Cancel' to abort"
+            )
+            
+            if response is None:  # Cancel
+                return
+            elif response is False:  # No - skip transcribed
+                self.selected_episodes = [ep for ep in self.selected_episodes if not self._check_episode_transcribed(ep)]
+                if not self.selected_episodes:
+                    messagebox.showinfo("Info", "All selected episodes are already transcribed.")
+                    return
+            # If Yes, continue with all episodes (re-transcribe)
+        
         # Initialize transcription engine if needed
         if not self.transcription_engine:
             try:
